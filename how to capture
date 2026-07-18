@@ -1,0 +1,135 @@
+Here's a comprehensive Python solution for capturing USB joystick input and screen simultaneously for AI training data collection.
+
+## Architecture Overview
+
+The script uses three parallel threads:
+1. **USB/HID capture** via `pygame` or `pyusb` for joystick events
+2. **Screen capture** via `mss` (fast, cross-platform)
+3. **Synchronized logging** to CSV + timestamped frames
+
+---
+
+## Installation
+
+```bash
+pip install pygame mss pillow pyusb
+```
+
+On Linux you may also need:
+```bash
+sudo apt install libusb-1.0-0-dev
+# Allow non-root USB access:
+sudo usermod -aG plugdev $USER
+```
+
+---
+
+## Main Script
+
+```python
+#!/usr/bin/env python3
+"""
+USB Joystick + Screen Capture Logger for AI Training Data
+Captures joystick HID events and screen frames in sync.
+"""
+
+import pygame
+import mss
+import mss.tools
+import csv
+import time
+import threading
+import os
+import json
+from datetime import datetime
+from pathlib import Path
+from PIL import Image
+import io
+
+# ── Configuration ────────────────────────────────────────────────
+SESSION_ID   = datetime.now().strftime("%Y%m%d_%H%M%S")
+OUTPUT_DIR   = Path(f"capture_{SESSION_ID}")
+FRAMES_DIR   = OUTPUT_DIR / "frames"
+LOG_FILE     = OUTPUT_DIR / "joystick_log.csv"
+META_FILE    = OUTPUT_DIR / "session_meta.json"
+
+SCREEN_INDEX = 0          # Monitor index (0 = primary)
+FPS_TARGET   = 30         # Screen capture framerate
+JPEG_QUALITY = 85         # Frame image quality (1-95)
+# ─────────────────────────────────────────────────────────────────
+
+stop_event   = threading.Event()
+frame_index  = 0
+log_lock     = threading.Lock()
+
+
+def setup_dirs():
+    OUTPUT_DIR.mkdir(exist_ok=True)
+    FRAMES_DIR.mkdir(exist_ok=True)
+    print(f"[+] Output directory: {OUTPUT_DIR.resolve()}")
+
+
+def init_joystick():
+    pygame.init()
+    pygame.joystick.init()
+
+    count = pygame.joystick.get_count()
+    if count == 0:
+        raise RuntimeError("No joystick/gamepad detected. Plug in your device.")
+
+    joy = pygame.joystick.Joystick(0)
+    joy.init()
+    print(f"[+] Joystick: {joy.get_name()}")
+    print(f"    Axes: {joy.get_numaxes()}  "
+          f"Buttons: {joy.get_numbuttons()}  "
+          f"Hats: {joy.get_numhats()}")
+    return joy
+
+
+def write_meta(joy):
+    meta = {
+        "session_id":    SESSION_ID,
+        "joystick_name": joy.get_name(),
+        "num_axes":      joy.get_numaxes(),
+        "num_buttons":   joy.get_numbuttons(),
+        "num_hats":      joy.get_numhats(),
+        "fps_target":    FPS_TARGET,
+        "screen_index":  SCREEN_INDEX,
+        "start_time":    datetime.now().isoformat(),
+    }
+    META_FILE.write_text(json.dumps(meta, indent=2))
+
+
+# ── Joystick logging thread ──────────────────────────────────────
+def joystick_logger(joy):
+    """Polls joystick state and writes to CSV every event tick."""
+    fieldnames = (
+        ["timestamp", "frame_index"] +
+        [f"axis_{i}"   for i in range(joy.get_numaxes())] +
+        [f"button_{i}" for i in range(joy.get_numbuttons())] +
+        [f"hat_{i}_x"  for i in range(joy.get_numhats())] +
+        [f"hat_{i}_y"  for i in range(joy.get_numhats())]
+    )
+
+    with open(LOG_FILE, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+
+        while not stop_event.is_set():
+            pygame.event.pump()   # flush SDL event queue
+
+            row = {
+                "timestamp":   time.time(),
+                "frame_index": frame_index,
+            }
+            for i in range(joy.get_numaxes()):
+                row[f"axis_{i}"] = round(joy.get_axis(i), 6)
+            for i in range(joy.get_numbuttons()):
+                row[f"button_{i}"] = int(joy.get_button(i))
+            for i in range(joy.get_numhats()):
+                hx, hy = joy.get_hat(i)
+                row[f"hat_{i}_x"] = hx
+                row[... Read more
+
+I would like to train an AI model for safety based on a simulation game using a joystick. How can I passthrough USB dataflow through a Python script to save a log of it to a file, while screencapping the display?
+
